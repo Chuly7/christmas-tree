@@ -539,6 +539,92 @@ const GestureController = ({ onGesture, onMove, onStatus, debugMode }: any) => {
   );
 };
 
+// Traditional carol, synthesized as a soft bell loop.
+const merryChristmasNotes: [number, number][] = [
+  [62, 1], [67, 1], [67, .5], [69, .5], [67, .5], [66, .5],
+  [64, 1], [64, 1], [64, 1], [69, 1], [69, .5], [71, .5],
+  [69, .5], [67, .5], [66, 1], [62, 1], [62, 1], [71, 1],
+  [71, .5], [72, .5], [71, .5], [69, .5], [67, 1], [64, 1],
+  [62, .5], [62, .5], [64, 1], [69, 1], [66, 1], [67, 2],
+];
+
+function createCarolUrl() {
+  const sampleRate = 22050;
+  const samplesPerBeat = 11025;
+  const length = (merryChristmasNotes.reduce((beats, [, duration]) => beats + duration, 0) + 2) * samplesPerBeat;
+  const buffer = new ArrayBuffer(44 + length * 2);
+  const wav = new DataView(buffer);
+  const tag = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i++) wav.setUint8(offset + i, value.charCodeAt(i));
+  };
+  tag(0, 'RIFF');
+  wav.setUint32(4, buffer.byteLength - 8, true);
+  tag(8, 'WAVEfmt ');
+  wav.setUint32(16, 16, true);
+  wav.setUint16(20, 1, true);
+  wav.setUint16(22, 1, true);
+  wav.setUint32(24, sampleRate, true);
+  wav.setUint32(28, sampleRate * 2, true);
+  wav.setUint16(32, 2, true);
+  wav.setUint16(34, 16, true);
+  tag(36, 'data');
+  wav.setUint32(40, length * 2, true);
+
+  let offset = 0;
+  for (const [note, beats] of merryChristmasNotes) {
+    const duration = Math.round(beats * samplesPerBeat);
+    const angularFrequency = 2 * Math.PI * 440 * 2 ** ((note - 69) / 12);
+    for (let i = 0; i < duration; i++) {
+      const time = i / sampleRate;
+      const envelope = Math.min(1, i / 110, (duration - i) / 660) * Math.exp(-4 * time);
+      const tone = Math.sin(angularFrequency * time) + .24 * Math.sin(2 * angularFrequency * time);
+      wav.setInt16(44 + 2 * (offset + i), Math.round(5200 * envelope * tone), true);
+    }
+    offset += duration;
+  }
+  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+}
+
+function ChristmasMusic() {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const url = createCarolUrl();
+    audio.src = url;
+    void audio.play().catch(() => {
+      // Browsers can require a click before playing audio with sound.
+    });
+    return () => {
+      audio.pause();
+      audio.removeAttribute('src');
+      URL.revokeObjectURL(url);
+    };
+  }, []);
+
+  return (
+    <>
+      <audio ref={audioRef} loop onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={() => setPlaying(false)} />
+      <button
+        type="button"
+        aria-label="圣诞背景音乐"
+        aria-pressed={playing}
+        onClick={() => {
+          const audio = audioRef.current;
+          if (!audio) return;
+          if (audio.paused) void audio.play().catch(() => setPlaying(false));
+          else audio.pause();
+        }}
+        style={{ position: 'absolute', top: 16, left: 16, zIndex: 11, padding: '8px 12px', border: '1px solid #FFD780', borderRadius: 8, color: '#FFD780', background: 'rgba(0,0,0,.65)', cursor: 'pointer' }}
+      >
+        {playing ? '暂停音乐' : '♪ 播放音乐'}
+      </button>
+    </>
+  );
+}
+
 // --- App Entry ---
 export default function GrandTreeApp() {
   const [sceneState, setSceneState] = useState<'CHAOS' | 'FORMED'>('FORMED');
@@ -554,6 +640,8 @@ export default function GrandTreeApp() {
         </Canvas>
       </div>
       <GestureController onGesture={setSceneState} onMove={setRotationSpeed} onStatus={setAiStatus} debugMode={debugMode} />
+
+      <ChristmasMusic />
 
       {/* UI - Stats */}
       <div style={{ position: 'absolute', bottom: '30px', left: '40px', color: '#888', zIndex: 10, fontFamily: 'sans-serif', userSelect: 'none' }}>
