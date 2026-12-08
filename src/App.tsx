@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect, Suspense } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { Canvas, useFrame, useThree, extend } from '@react-three/fiber';
 import {
   OrbitControls,
@@ -7,8 +7,7 @@ import {
   shaderMaterial,
   Float,
   Stars,
-  Sparkles,
-  useTexture
+  Sparkles
 } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
@@ -125,7 +124,42 @@ const Foliage = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
 
 // --- Component: Photo Ornaments (Double-Sided Polaroid) ---
 const PhotoOrnaments = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
-  const textures = useTexture(CONFIG.photos.body);
+  const [textures, setTextures] = useState<(THREE.Texture | undefined)[]>([]);
+
+  useEffect(() => {
+    const loader = new THREE.TextureLoader();
+    const pendingTextures: THREE.Texture[] = [];
+    let active = true;
+    let nextIndex = 0;
+
+    const loadNext = () => {
+      if (!active || nextIndex >= CONFIG.photos.body.length) return;
+      const index = nextIndex++;
+      const path = CONFIG.photos.body[index];
+      pendingTextures.push(loader.load(path, (texture) => {
+        if (!active) {
+          texture.dispose();
+          return;
+        }
+        setTextures((previous) => {
+          const updated = [...previous];
+          updated[index] = texture;
+          return updated;
+        });
+        loadNext();
+      }, undefined, () => {
+        if (!active) return;
+        console.warn('Could not load photo:', path);
+        loadNext();
+      }));
+    };
+
+    for (let worker = 0; worker < 4; worker++) loadNext();
+    return () => {
+      active = false;
+      pendingTextures.forEach((texture) => texture.dispose());
+    };
+  }, []);
   const count = CONFIG.counts.ornaments;
   const groupRef = useRef<THREE.Group>(null);
 
@@ -155,7 +189,7 @@ const PhotoOrnaments = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
 
       return {
         chaosPos, targetPos, scale: baseScale, weight,
-        textureIndex: i % textures.length,
+        textureIndex: i % CONFIG.photos.body.length,
         borderColor,
         currentPos: chaosPos.clone(),
         chaosRotation,
@@ -164,7 +198,7 @@ const PhotoOrnaments = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
         wobbleSpeed: 0.5 + Math.random() * 0.5
       };
     });
-  }, [textures, count]);
+  }, [count]);
 
   useFrame((stateObj, delta) => {
     if (!groupRef.current) return;
@@ -198,7 +232,7 @@ const PhotoOrnaments = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
   return (
     <group ref={groupRef}>
       {data.map((obj, i) => (
-        <group key={i} scale={[obj.scale, obj.scale, obj.scale]} rotation={state === 'CHAOS' ? obj.chaosRotation : [0,0,0]}>
+        <group key={i} visible={Boolean(textures[obj.textureIndex])} scale={[obj.scale, obj.scale, obj.scale]} rotation={state === 'CHAOS' ? obj.chaosRotation : [0,0,0]}>
           {/* 正面 */}
           <group position={[0, 0, 0.015]}>
             <mesh geometry={photoGeometry}>
@@ -409,12 +443,10 @@ const Experience = ({ sceneState, rotationSpeed }: { sceneState: 'CHAOS' | 'FORM
 
       <group position={[0, treeY, 0]}>
         <Foliage state={sceneState} />
-        <Suspense fallback={null}>
-           <PhotoOrnaments state={sceneState} />
-           <ChristmasElements state={sceneState} />
-           <FairyLights state={sceneState} />
-           <TopStar state={sceneState} />
-        </Suspense>
+        <PhotoOrnaments state={sceneState} />
+        <ChristmasElements state={sceneState} />
+        <FairyLights state={sceneState} />
+        <TopStar state={sceneState} />
         <Sparkles count={600} scale={50} size={8} speed={0.4} opacity={0.4} color={CONFIG.colors.silver} />
       </group>
 
@@ -509,7 +541,7 @@ const GestureController = ({ onGesture, onMove, onStatus, debugMode }: any) => {
 
 // --- App Entry ---
 export default function GrandTreeApp() {
-  const [sceneState, setSceneState] = useState<'CHAOS' | 'FORMED'>('CHAOS');
+  const [sceneState, setSceneState] = useState<'CHAOS' | 'FORMED'>('FORMED');
   const [rotationSpeed, setRotationSpeed] = useState(0);
   const [aiStatus, setAiStatus] = useState("INITIALIZING...");
   const [debugMode, setDebugMode] = useState(false);
